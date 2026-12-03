@@ -94,6 +94,8 @@ struct proc {
   int first_run ;
   uint64 runnable_time ;
   uint64 total_waiting_time;
+  uint64 run_time;
+  uint64 dispatch_count;
   // wait_lock must be held when using this:
   struct proc *parent; // Parent process
 

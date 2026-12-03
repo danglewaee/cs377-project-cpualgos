@@ -6,5 +6,7 @@ struct pmetrics {
   uint64 turnaround;
   uint64 response;
   uint64 waiting;
+  uint64 run_time;
+  uint64 dispatch_count;
 };
 #endif

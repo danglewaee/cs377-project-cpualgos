@@ -133,6 +133,8 @@ found:
   p->first_run  = 0;
   p->runnable_time  = 0;
   p->total_waiting_time = 0;
+  p->run_time = 0;
+  p->dispatch_count = 0;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -413,6 +415,8 @@ kwait(uint64 addr, uint64 metricsaddr)
   m.turnaround = pp->complete_time - pp->arrival_time;
   m.response = pp->first_run_time - pp->arrival_time;
   m.waiting = pp->total_waiting_time;
+  m.run_time = pp->run_time;
+  m.dispatch_count = pp->dispatch_count;
 
   if (copyout(p->pagetable, p->sz, metricsaddr,
               (char *)&m, sizeof(m)) < 0) {
@@ -455,49 +459,54 @@ kwait(uint64 addr, uint64 metricsaddr)
 void
 scheduler(void)
 {
-  struct proc *p;
   struct cpu *c = mycpu();
 
   c->proc = 0;
   for (;;) {
-    // The most recent process to run may have had interrupts
-    // turned off; enable them to avoid a deadlock if all
-    // processes are waiting. Then turn them back off
-    // to avoid a possible race between an interrupt
-    // and wfi.
     intr_on();
     intr_off();
-
-    int found = 0;
-    for (p = proc; p < &proc[NPROC]; p++) {
+    struct proc *selected = 0;
+    uint64 earliest = 0;
+    for (struct proc *p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
-      if (p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        uint64 now = r_time();
-        p->total_waiting_time += now - p-> runnable_time;
-        if (p-> first_run ==0) {
-          p-> first_run_time = now;
-          p->first_run = 1;}
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
 
-        // Don't re-enable interrupts on release.
-        mycpu()->intena = 0;
-
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-        found = 1;
+      if (p->state == RUNNABLE &&
+          (selected == 0 || p->runnable_time < earliest)) {
+        selected = p;
+        earliest = p->runnable_time;
       }
+
       release(&p->lock);
     }
-    if (found == 0) {
-      // nothing to run; stop running on this core until an interrupt.
+
+    if (selected == 0) {
       asm volatile("wfi");
+      continue;
     }
+
+    acquire(&selected->lock);
+    if (selected->state != RUNNABLE ||
+        selected->runnable_time != earliest) {
+      release(&selected->lock);
+      continue;
+    }
+
+    uint64 now = r_time();
+    selected->total_waiting_time += now - selected->runnable_time;
+    if (selected->first_run == 0) {
+      selected->first_run_time = now;
+      selected->first_run = 1;
+    }
+
+    selected->state = RUNNING;
+    c->proc = selected;
+    selected->dispatch_count++;
+    uint64 start = r_time();
+    swtch(&c->context, &selected->context);
+    selected->run_time += r_time() - start;
+    c->intena = 0;
+    c->proc = 0;
+    release(&selected->lock);
   }
 }
 
