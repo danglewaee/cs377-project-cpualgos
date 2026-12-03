@@ -25,7 +25,18 @@ sys_getpid(void)
 uint64
 sys_fork(void)
 {
-  return kfork();
+  return kfork(0);
+}
+
+uint64
+sys_forksjf(void)
+{
+  int estimate;
+  argint(0, &estimate);
+  if (estimate <= 0)
+    return -1;
+
+  return kfork(estimate);
 }
 
 uint64

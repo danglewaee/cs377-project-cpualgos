@@ -6,6 +6,7 @@ int waitmetrics(int *, struct pmetrics *);
 
 // system calls
 int fork(void);
+int forksjf(int estimate);
 int exit(int) __attribute__((noreturn));
 int wait(int *);
 int pipe(int *);

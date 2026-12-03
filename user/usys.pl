@@ -22,6 +22,7 @@ sub entry {
 }
 	
 entry("fork");
+entry("forksjf");
 entry("exit");
 entry("wait");
 entry("pipe");

@@ -53,7 +53,7 @@ test_queue_order(void)
 int
 main(void)
 {
-  int a = fork();
+  int a = forksjf(3);
   if (a < 0) {
     fprintf(2, "fork A failed\n");
     exit(1);
@@ -67,7 +67,7 @@ main(void)
     exit(0);
   }
 
-  int b = fork();
+  int b = forksjf(1);
   if (b < 0) {
     fprintf(2, "fork B failed\n");
     exit(1);

@@ -135,7 +135,7 @@ found:
   p->total_waiting_time = 0;
   p->run_time = 0;
   p->dispatch_count = 0;
-
+  p->burst_estimate = 0;
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
     freeproc(p);
@@ -268,7 +268,7 @@ growproc(int n)
 // Create a new process, copying the parent.
 // Sets up child kernel stack to return as if from fork() system call.
 int
-kfork(void)
+kfork(int estimate)
 {
   int i, pid;
   struct proc *np;
@@ -310,6 +310,7 @@ kfork(void)
   release(&wait_lock);
 
   acquire(&np->lock);
+  np->burst_estimate = estimate;
   np->state = RUNNABLE;
   np-> runnable_time = r_time();
   release(&np->lock);
@@ -467,19 +468,25 @@ scheduler(void)
     intr_off();
     struct proc *selected = 0;
     uint64 earliest = 0;
+    uint64 shortest = 0;
+
     for (struct proc *p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
+      if (p->state == RUNNABLE) {
+        uint64 estimate = p->burst_estimate;
+        if (estimate == 0)
+          estimate = (uint64)-1;
 
-      if (p->state == RUNNABLE &&
-          (selected == 0 || p->runnable_time < earliest)) {
-        selected = p;
-        earliest = p->runnable_time;
+        if (selected == 0 || estimate < shortest ||
+            (estimate == shortest && p->runnable_time < earliest)) {
+          selected = p;
+          shortest = estimate;
+          earliest = p->runnable_time;
+        }
       }
-
       release(&p->lock);
     }
-
-    if (selected == 0) {
+        if (selected == 0) {
       asm volatile("wfi");
       continue;
     }
@@ -501,9 +508,11 @@ scheduler(void)
     selected->state = RUNNING;
     c->proc = selected;
     selected->dispatch_count++;
+
     uint64 start = r_time();
     swtch(&c->context, &selected->context);
     selected->run_time += r_time() - start;
+
     c->intena = 0;
     c->proc = 0;
     release(&selected->lock);
